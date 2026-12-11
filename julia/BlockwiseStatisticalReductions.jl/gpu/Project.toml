@@ -9,6 +9,7 @@ Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [sources]
 BlockwiseStatisticalReductions = {path = ".."}
+ComputationalBackends = {rev = "main", url = "https://github.com/jbphyswx/ComputationalBackends.jl"}
 
 [compat]
 CUDA = "5, 6"

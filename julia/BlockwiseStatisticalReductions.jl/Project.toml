@@ -3,12 +3,12 @@ uuid = "8f3a3c1b-9f5c-4b2a-9e3d-5f3c8a9e5b2c"
 version = "0.1.0"
 authors = ["Jordan Benjamin"]
 
+[workspace]
+projects = ["test", "benchmark", "docs", "examples"]
+
 [deps]
 Adapt = "79e6a3ab-5dfb-504d-930d-738a2a938a0e"
 ComputationalBackends = "5c6e2104-4040-447f-8fc0-66ec2223b019"
-
-[sources]
-ComputationalBackends = {url = "https://github.com/jbphyswx/ComputationalBackends.jl"}
 
 [weakdeps]
 CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
@@ -19,6 +19,9 @@ MPI = "da04e1cc-30fd-572f-bb4f-1f8673147195"
 NCDatasets = "85f8d34a-cbdd-5861-8df4-14fed0d494ab"
 OhMyThreads = "67456a42-1dca-4109-a031-0a68de7e3ad5"
 Zarr = "0a941bbe-ad1d-11e8-39d9-ab76183a1d99"
+
+[sources]
+ComputationalBackends = {rev = "main", url = "https://github.com/jbphyswx/ComputationalBackends.jl"}
 
 [extensions]
 BlockwiseStatisticalReductionsCUDAExt = ["KernelAbstractions", "CUDA"]
@@ -36,12 +39,9 @@ CUDA = "5, 6"
 ComputationalBackends = "0.1"
 DimensionalData = "0.30"
 Distributed = "1"
-KernelAbstractions = "0.9"
+KernelAbstractions = "0.9, 0.10"
 MPI = "0.20"
 NCDatasets = "0.14"
 OhMyThreads = "0.8"
 Zarr = "0.9, 0.10, 0.11"
 julia = "1.11"
-
-[workspace]
-projects = ["test", "benchmark", "docs", "examples"]

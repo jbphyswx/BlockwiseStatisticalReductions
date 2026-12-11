@@ -5,9 +5,9 @@
 `weights` weights every statistic of a request:
 
 ```julia
-blockstats(x, [8]; stats = (Mean(), Var()), weights = w)                  # one weight per element
-blockstats(x, [8]; stats = (Mean(), Var()), weights = (nothing, dz))      # per-axis factors
-blockstats(x, [8]; stats = (Mean(),), weights = (z = dz,), dimnames = (:x, :z))
+BSR.blockstats(x, [8]; stats = (BSR.Mean(), BSR.Var()), weights = w)                  # one weight per element
+BSR.blockstats(x, [8]; stats = (BSR.Mean(), BSR.Var()), weights = (nothing, dz))      # per-axis factors
+BSR.blockstats(x, [8]; stats = (BSR.Mean(),), weights = (z = dz,), dimnames = (:x, :z))
 ```
 
 Per-axis factors are multiplied per element, so the N-dimensional weight array is never materialized —
@@ -50,7 +50,7 @@ accept the symbols too. The frequency denominator is clamped at zero, so a total
 `skipnan = true` drops non-finite observations:
 
 ```julia
-blockstats(x, [8]; stats = (Count(), Mean(), Var()), skipnan = true)
+BSR.blockstats(x, [8]; stats = (BSR.Count(), BSR.Mean(), BSR.Var()), skipnan = true)
 ```
 
 The skip is **per statistic**, not per element. A composite lifts each member from its own bound fields,

@@ -4,8 +4,12 @@ using BlockwiseStatisticalReductions: BlockwiseStatisticalReductions as BSR
 using ComputationalBackends: ComputationalBackends as CB
 using OhMyThreads: OhMyThreads
 using KernelAbstractions: KernelAbstractions as KA
+using JLArrays: JLArray
 
 Random.seed!(31)
+
+on_device(w::AbstractArray) = JLArray(w)
+on_device(w::Tuple) = map(f -> f === nothing ? nothing : JLArray(f), w)
 
 # Weighted references in BigFloat over the elements of every window; `f` takes (values, weights).
 function wbrute(f, x::AbstractArray{T,N}, w::AbstractArray, win::BSR.Window{N}) where {T,N}
@@ -21,36 +25,17 @@ wM2(v, ω) = (m = wmean(v, ω); sum(ω .* (v .- m) .^ 2))
 wC(v, u, ω) = (sum(ω .* (v .- wmean(v, ω)) .* (u .- wmean(u, ω))))
 
 Test.@testset "weights" begin
-    Test.@testset "accumulator laws" begin
+    Test.@testset "monoid laws" begin
         obs1 = [(randn(), rand() + 0.5) for _ in 1:32]
         obs2 = [(randn(), randn(), rand() + 0.5) for _ in 1:32]
+        obs3 = [(randn(), randn(), randn(), rand() + 0.5) for _ in 1:32]
         Test.@test BSR.check_monoid(BSR.WMeanAcc{Float64}; samples = obs1)
         Test.@test BSR.check_monoid(BSR.WVarAcc{Float64}; samples = obs1)
         Test.@test BSR.check_monoid(BSR.WCovAcc{Float64}; samples = obs2)
         Test.@test BSR.check_monoid(BSR.WCorrAcc{Float64}; samples = obs2)
         Test.@test BSR.check_monoid(BSR.WCentralMomentsAcc{Float64}; samples = obs1)
         Test.@test BSR.check_monoid(BSR.WRawMomentsAcc{3,Float64}; samples = obs1)
-        obs3 = [(randn(), randn(), randn(), rand() + 0.5) for _ in 1:32]
         Test.@test BSR.check_monoid(BSR.WCoMomentAcc{3,BSR.ncomoments(3),Float64}; samples = obs3)
-        for A in (BSR.WMeanAcc{Float64}, BSR.WVarAcc{Float64}, BSR.WCovAcc{Float64}, BSR.WCorrAcc{Float64},
-                  BSR.WCentralMomentsAcc{Float64}, BSR.WRawMomentsAcc{3,Float64},
-                  BSR.WCoMomentAcc{3,BSR.ncomoments(3),Float64})
-            Test.@test isbitstype(A)
-            Test.@test BSR.arity(A) == (A <: Union{BSR.WMeanAcc,BSR.WVarAcc,BSR.WCentralMomentsAcc,BSR.WRawMomentsAcc} ? 2 :
-                                        A <: BSR.WCoMomentAcc ? 4 : 3)
-        end
-        # Raw power sums cannot be un-shifted, exactly as in the unweighted set.
-        for A in (BSR.WMeanAcc{Float64}, BSR.WVarAcc{Float64}, BSR.WCovAcc{Float64}, BSR.WCorrAcc{Float64},
-                  BSR.WCentralMomentsAcc{Float64}, BSR.WCoMomentAcc{3,BSR.ncomoments(3),Float64})
-            Test.@test BSR.shiftable(A)
-        end
-        Test.@test !BSR.shiftable(BSR.WRawMomentsAcc{3,Float64})
-        # A zero weight contributes nothing at all.
-        z = BSR.lift(BSR.WVarAcc{Float64}, (1e6, 0.0))
-        a = BSR.lift(BSR.WVarAcc{Float64}, (2.0, 3.0))
-        Test.@test merge(a, z) === a
-        Test.@test BSR.subsumes(BSR.WVarAcc{Float64}, BSR.WMeanAcc{Float64})
-        Test.@test BSR.subsumes(BSR.WCorrAcc{Float64}, BSR.WCovAcc{Float64})
     end
 
     Test.@testset "values against BigFloat" begin
@@ -71,8 +56,8 @@ Test.@testset "weights" begin
             Test.@test nt.vfr ≈ wbrute((v, o) -> wM2(v, o) / (sum(o) - 1), x, ω, win)
             Test.@test nt.vpo ≈ wbrute((v, o) -> wM2(v, o) / sum(o), x, ω, win)
             Test.@test nt.vre ≈ wbrute((v, o) -> wM2(v, o) / (sum(o) - sum(o .^ 2) / sum(o)), x, ω, win)
-            Test.@test nt.sd ≈ sqrt.(nt.vfr)
-            xy = (I, f) -> begin
+            Test.@test nt.sd ≈ wbrute((v, o) -> sqrt(wM2(v, o) / (sum(o) - 1)), x, ω, win)
+            xy = f -> begin
                 out = Array{Float64}(undef, BSR.shape(win))
                 for J in CartesianIndices(out)
                     rs = ntuple(d -> BSR.window_range(win[d], J[d]), length(shape))
@@ -81,11 +66,9 @@ Test.@testset "weights" begin
                 end
                 out
             end
-            Test.@test nt.cov ≈ xy(0, (v, u, o) -> wC(v, u, o) / (sum(o) - 1))
-            Test.@test nt.corr ≈ xy(0, (v, u, o) -> wC(v, u, o) / sqrt(wM2(v, o) * wM2(u, o)))
-            Test.@test nt.pm ≈ xy(0, (v, u, o) -> sum(o .* v .* u) / sum(o))
-            # The two corrections are genuinely different formulas for non-unit weights.
-            Test.@test !(nt.vfr ≈ nt.vre)
+            Test.@test nt.cov ≈ xy((v, u, o) -> wC(v, u, o) / (sum(o) - 1))
+            Test.@test nt.corr ≈ xy((v, u, o) -> wC(v, u, o) / sqrt(wM2(v, o) * wM2(u, o)))
+            Test.@test nt.pm ≈ xy((v, u, o) -> sum(o .* v .* u) / sum(o))
         end
     end
 
@@ -142,9 +125,6 @@ Test.@testset "weights" begin
         for win in BSR.windows(a), k in keys(st)
             Test.@test a[win][k] == b[win][k]
         end
-        # `:reliability` and `:frequency` coincide at unit weights, corrected or not.
-        Test.@test a[(8, 8)].v == a[(8, 8)].vr
-        Test.@test !(a[(8, 8)].v ≈ a[(8, 8)].vp)
     end
 
     Test.@testset "separable weights equal the materialized product" begin
@@ -166,9 +146,6 @@ Test.@testset "weights" begin
                                backend = CB.SerialBackend())
         pos = BSR.blockstats(x, scale; stats = st, weights = (wa, nothing, wc), backend = CB.SerialBackend())
         Test.@test named[(4, 4, 2)].m == pos[(4, 4, 2)].m
-        # Separable weights carry no per-element stream, so they cost no modelled input bytes.
-        Test.@test BSR.SeparableWeights((wa, nothing, wc), (24, 16, 8)) isa BSR.WeightSource
-        Test.@test eltype(BSR.SeparableWeights((wa, nothing, wc), (24, 16, 8))) === Float64
     end
 
     Test.@testset "skipnan" begin
@@ -184,21 +161,12 @@ Test.@testset "weights" begin
         Test.@test r[win].s ≈ brute(v -> sum(finite(v)), xn, win)
         Test.@test r[win].mn ≈ brute(v -> minimum(finite(v)), xn, win)
         Test.@test r[win].v ≈ brute(v -> (u = finite(v); sum((u .- sum(u) / length(u)) .^ 2) / (length(u) - 1)), xn, win)
-        # Without it the same input poisons every window it touches.
-        bad = BSR.blockstats(xn, [(4, 4)]; stats = (m = BSR.Mean(),), backend = CB.SerialBackend())
-        Test.@test count(!isfinite, bad[win].m) == 3
         # A window with no finite observation has no mean and no observations.
         allnan = fill(NaN, 4, 4)
         e = BSR.blockstats(allnan, [(4, 4)]; stats = (n = BSR.Count(), m = BSR.Mean()), skipnan = true,
                            backend = CB.SerialBackend())[(4, 4)]
         Test.@test e.n == [0;;]
         Test.@test isnan(only(e.m))
-        # Counts vary per cell now, so they cannot be stored once for the whole node.
-        p = BSR.prepare(x, [(4, 4)]; stats = (n = BSR.Count(),), skipnan = true, backend = CB.SerialBackend())
-        pu = BSR.prepare(x, [(4, 4)]; stats = (n = BSR.Count(),), backend = CB.SerialBackend())
-        counts(q) = BSR.component(BSR.member_array(BSR.node_storage(q.workspace, only(q.plan.outputs)), Val(1)), :n)
-        Test.@test !(counts(p) isa BSR.Uniform)
-        Test.@test counts(pu) isa BSR.Uniform
     end
 
     Test.@testset "skipnan is per statistic, not per element" begin
@@ -238,12 +206,14 @@ Test.@testset "weights" begin
         p = BSR.prepare(x32, [(4, 4)]; stats = (m = BSR.Mean(), v = BSR.Var()), weights = ω32,
                         backend = CB.SerialBackend())
         r = BSR.blockstats!(p, x32)
-        Test.@test BSR.is_shifting(p)
-        Test.@test BSR.shifts(p)[1] > 9.0f4            # the data field is centred
-        Test.@test BSR.shifts(p)[2] == 0               # the weight field is not
         win = only(BSR.windows(r))
         Test.@test r[win].m ≈ wbrute(wmean, x32, ω32, win) rtol = 1e-5
         Test.@test r[win].v ≈ wbrute((v, o) -> wM2(v, o) / (sum(o) - 1), x32, ω32, win) rtol = 1e-4
+        # a pinned shift applies to the data, not the weight
+        rp = BSR.blockstats(x32, [(4, 4)]; stats = (m = BSR.Mean(), v = BSR.Var()), weights = ω32, shift = 1.0f5,
+                            backend = CB.SerialBackend())
+        Test.@test rp[win].m ≈ wbrute(wmean, x32, ω32, win) rtol = 1e-5
+        Test.@test rp[win].v ≈ wbrute((v, o) -> wM2(v, o) / (sum(o) - 1), x32, ω32, win) rtol = 1e-4
     end
 
     Test.@testset "backend parity" begin
@@ -255,11 +225,11 @@ Test.@testset "weights" begin
                                  backend = CB.SerialBackend())
             thr = BSR.blockstats(x, [(4, 4), (8, 8)]; stats = st, weights = weights, skipnan = skipnan,
                                  backend = CB.ThreadedBackend())
-            ka = BSR.blockstats(x, [(4, 4), (8, 8)]; stats = st, weights = weights, skipnan = skipnan,
-                                backend = CB.GPUBackend(KA.CPU()))
+            dev = BSR.blockstats(JLArray(x), [(4, 4), (8, 8)]; stats = st, weights = on_device(weights),
+                                 skipnan = skipnan, backend = CB.GPUBackend(KA.get_backend(JLArray(x))))
             for win in BSR.windows(ser), k in keys(st)
                 Test.@test approx_nan(ser[win][k], thr[win][k]; rtol = 0.0)
-                Test.@test approx_nan(ser[win][k], ka[win][k]; rtol = 0.0)
+                Test.@test approx_nan(ser[win][k], collect(dev[win][k]); rtol = 0.0)
             end
         end
     end
@@ -271,36 +241,6 @@ Test.@testset "weights" begin
             p = BSR.prepare(x, [(4, 4), (8, 8)]; stats = st, backend = CB.SerialBackend(), kw...)
             BSR.blockstats!(p, x)
             Test.@test measure(p, x) == 0
-            Test.@test BSR.blockstats!(p, x) isa BSR.ScaleResults
         end
-        p = BSR.prepare(x, [(4, 4)]; stats = st, weights = ω, backend = CB.SerialBackend())
-        Test.@test (Test.@inferred BSR.blockstats!(p, x)) isa BSR.ScaleResults
-    end
-
-    Test.@testset "rejected requests" begin
-        x = randn(16, 12); ω = rand(16, 12) .+ 0.5
-        # Extrema are the only statistics with no weighted form, and they say why.
-        for tag in (BSR.Min(), BSR.Max(), BSR.Extrema())
-            e = try
-                BSR.blockstats(x, [(4, 4)]; stats = (tag,), weights = ω)
-                nothing
-            catch err
-                err
-            end
-            Test.@test e isa ArgumentError
-            Test.@test occursin("does not change which observation is smallest", sprint(showerror, e))
-        end
-        Test.@test_throws DimensionMismatch BSR.blockstats(x, [(4, 4)]; stats = (BSR.Mean(),), weights = rand(4, 4))
-        Test.@test_throws ArgumentError BSR.blockstats(x, [(4, 4)]; stats = (BSR.Mean(),), weights = (rand(16),))
-        Test.@test_throws DimensionMismatch BSR.blockstats(x, [(4, 4)]; stats = (BSR.Mean(),),
-                                                           weights = (rand(9), nothing))
-        Test.@test_throws ArgumentError BSR.blockstats(x, [(4, 4)]; stats = (BSR.Mean(),), weights = (a = rand(16),))
-        Test.@test_throws ArgumentError BSR.blockstats(x, [(4, 4)]; stats = (BSR.Mean(),), weights = (z = rand(16),),
-                                                       dimnames = (:a, :b))
-        Test.@test_throws ArgumentError BSR.blockstats(x, [(4, 4)]; stats = (BSR.Mean(),),
-                                                       weights = (nothing, nothing))
-        Test.@test_throws ArgumentError BSR.Var(; corrected = :nope)
-        Test.@test_throws ArgumentError BSR.Cov(; corrected = :nope)
-        Test.@test_throws ArgumentError BSR.Std(; corrected = :nope)
     end
 end

@@ -57,7 +57,7 @@ end
 
 function BSR.prepare_partitioned(pf::BSR.Partitioned, scales, backend::CB.AbstractMPIBackend;
                                  weights = nothing, dimnames = nothing, spacing = nothing,
-                                 edge::BSR.EdgePolicy = BSR.Truncate(), kw...)
+                                 edge::BSR.EdgePolicy = BSR.default_edge(scales), kw...)
     MPI.Initialized() ||
         throw(ArgumentError("MPI is not initialized; call MPI.Init() before preparing a partitioned request"))
     comm = _comm(backend)

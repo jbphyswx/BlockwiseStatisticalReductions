@@ -2,12 +2,6 @@
 # windows, assemble the composite, build the plan, allocate the workspace and the result arrays);
 # `blockstats!` then feeds new data through it without allocating. `blockstats` is the one-shot.
 
-"""
-    Prepared
-
-A resolved request: plan, workspace, routing and result arrays, reusable across inputs of the same
-shape and element type. Build with [`prepare`](@ref), run with [`blockstats!`](@ref).
-"""
 # One prepared finalize: a statistic, the member storage it reads and the array it writes. Built once,
 # like the workspace's kernel steps, so running a prepared request constructs nothing.
 struct FinalizeStep{D<:AbstractArray,S<:AccumulatorArray,T<:AbstractStatistic,K}
@@ -16,26 +10,23 @@ struct FinalizeStep{D<:AbstractArray,S<:AccumulatorArray,T<:AbstractStatistic,K}
     tag::T
     binds::NTuple{K,Int}
 end
-# Not `@inline`: the steps are held as `Any`, so this call must stay a function barrier that specializes
-# on the concrete step type. Inlining it would leave the field loads dynamic and box every one.
 run_step!(s::FinalizeStep, shifts::Tuple, backend) =
     (finalize!(s.dst, s.src, s.tag, map(i -> shifts[i], s.binds), backend); nothing)
 
-function _run_finalizers!(steps::Vector{Any}, shifts::Tuple, backend)
-    for s in steps
-        run_step!(s, shifts, backend)
-    end
-    return nothing
-end
+"""
+    Prepared
 
-struct Prepared{N,C<:AbstractAccumulator,ST<:Tuple,RT<:Tuple,BK,WS,R<:ScaleResults{N},SH,WT,SK,RD,F}
+A resolved request: plan, workspace, routing and result arrays, reusable across inputs of the same
+shape and element type. Build with [`prepare`](@ref), run with [`blockstats!`](@ref).
+"""
+struct Prepared{N,C<:AbstractAccumulator,ST<:Tuple,RT<:Tuple,BK,WS,R<:ScaleResults{N},FS<:StepGroups,SH,WT,SK,RD,F}
     plan::Plan{N}
     workspace::WS
     stats::ST
     routing::RT
     backend::BK
     result::R
-    finalizers::Vector{Any}
+    finalizers::FS
     shift::SH
     weights::WT
     skipnan::SK
@@ -66,12 +57,16 @@ function _check_fields(fields::Tuple)
 end
 
 """
-    prepare(fields, scales; stats, edge = Truncate(), backend = CB.AutoBackend(),
-            acc_eltype = nothing, out_eltype = nothing, weights = nothing, skipnan = false,
+    prepare(fields, scales; stats, edge = default_edge(scales), backend = CB.AutoBackend(),
+            acc_eltype = nothing, out_eltype = nothing, shift = :auto, weights = nothing, skipnan = false,
             memory_limit = typemax(Int)) -> Prepared
 
 Resolve a request against inputs shaped like `fields` (one array, or a `NamedTuple`/`Tuple` of
-same-shaped arrays) and allocate everything it needs. `scales` is anything [`resolve`](@ref) accepts.
+same-shaped arrays) and allocate everything it needs. `scales` is anything [`resolve`](@ref) accepts;
+`edge` defaults to the policy a `ScaleSet` carries, else `Truncate()`.
+
+`shift` is `:auto`, `true`, `false`, a value, or a tuple of one value per field: `:auto` and `true`
+re-centre on every input, a value or tuple pins the shift. Weights are never shifted.
 `stats` is a tuple of statistic tags; a tag bound to a field name or position selects which input it
 reads. Accumulation defaults to [`accumulation_eltype`](@ref) of the promoted input eltype and results
 to each tag's [`result_eltype`](@ref). `dimnames` names the axes, so a scale specification may address
@@ -90,8 +85,11 @@ fields are all finite, and the counts and total weights reflect that.
 `into` writes the results into arrays the caller already holds — one `NamedTuple` of arrays per requested
 window, shaped and named like the ones `prepare` would otherwise allocate — instead of allocating them.
 """
-prepare(fields, scales; backend::CB.AbstractExecutionBackend = CB.AutoBackend(), kw...) =
-    prepare_on(fields, scales, resolve_backend(backend, _fieldtuple(fields)); kw...)
+function prepare(fields, scales; backend::CB.AbstractExecutionBackend = CB.AutoBackend(), kw...)
+    fs = _fieldtuple(fields)
+    _check_fields(fs)
+    return prepare_on(fields, scales, resolve_backend(backend, fs); kw...)
+end
 
 """
     prepare_on(fields, scales, backend; kwargs...) -> Prepared
@@ -104,7 +102,7 @@ prepare_on(fields, scales, backend::CB.AbstractMPIBackend; kw...) =
     throw(ArgumentError("an MPI request needs a partitioned input: wrap this rank's slab in `Partitioned(fields; axis = ...)`"))
 
 function prepare_on(fields, scales, backend::CB.AbstractLocalBackend; stats::Union{Tuple,NamedTuple},
-                    edge::EdgePolicy = Truncate(), acc_eltype = nothing, out_eltype = nothing,
+                    edge::EdgePolicy = default_edge(scales), acc_eltype = nothing, out_eltype = nothing,
                     shift = :auto, dimnames = nothing, spacing = nothing, weights = nothing,
                     skipnan::Bool = false, into = nothing, memory_limit::Int = typemax(Int))
     fs = _fieldtuple(fields)
@@ -135,12 +133,12 @@ function prepare_on(fields, scales, backend::CB.AbstractLocalBackend; stats::Uni
     ws = allocate(p, C, fs[1]; uniform_counts = !skipnan)
     eltypes = out_eltype === nothing ? outs : ntuple(_ -> out_eltype, length(stats))
     result = _allocate_results(p, targets, fs[1], statnames, eltypes, dimnames, spacing, into)
-    sh = _shift_state(shift, shifting, Tin, length(used))
+    sh = _shift_state(shift, shifting, Tin, _bind_router(fs, reads), used, length(_fieldnames(fields)))
     tags = values(stats)
     finalizers = _finalize_steps(p, ws, result, tags, routing, used, names)
     skip = Val(skipnan)
-    return Prepared{N,C,typeof(tags),typeof(routing),typeof(backend),typeof(ws),typeof(result),typeof(sh),
-                    typeof(wsrc),typeof(skip),typeof(reads),length(names)}(
+    return Prepared{N,C,typeof(tags),typeof(routing),typeof(backend),typeof(ws),typeof(result),typeof(finalizers),
+                    typeof(sh),typeof(wsrc),typeof(skip),typeof(reads),length(names)}(
         p, ws, tags, routing, backend, result, finalizers, sh, wsrc, skip, reads, names, shape, in_bytes)
 end
 
@@ -245,7 +243,7 @@ function blockstats!(p::Prepared, fields)
     bound = _bind_router(_with_weights(fs, p.weights), p.reads)
     sh = _update_shift!(p.shift, bound, p.backend)
     run!(p.workspace, p.plan, _skipping(_apply_shift(bound, sh), p.skipnan), p.backend)
-    _run_finalizers!(p.finalizers, sh, p.backend)
+    foreach_step(run_step!, p.finalizers, sh, p.backend)
     return p.result
 end
 _composite(::Prepared{N,C}) where {N,C} = C
@@ -270,12 +268,15 @@ _shifting(shift::Bool, ::Type{Tin}, ::Type{C}, acc_eltype) where {Tin,C} =
     shift && (Tin <: AbstractFloat && shiftable(C))
 _shifting(shift::Union{Real,Tuple}, ::Type{Tin}, ::Type{C}, acc_eltype) where {Tin,C} = true
 
-# A tuple of `NoShift` marks a request that does not shift: the fields pass through untouched.
-_update_shift!(r::Base.RefValue{<:Tuple{NoShift,Vararg{NoShift}}}, fields::Tuple, backend) = r[]
+# A re-centring shift lives in a `Ref` and follows each input; a pinned shift, and the `NoShift` tuple of a
+# request that does not shift, are plain tuples that never change.
+_update_shift!(s::Tuple, fields::Tuple, backend) = s
 function _update_shift!(r::Base.RefValue{S}, fields::Tuple, backend) where {S<:Tuple{Vararg{Real}}}
     r[] = ntuple(i -> field_shift(fields[i], eltype(S), backend), Val(fieldcount(S)))
     return r[]
 end
+_current_shift(s::Tuple) = s
+_current_shift(r::Base.RefValue) = r[]
 @inline _apply_shift(fields::Tuple, ::Tuple{NoShift,Vararg{NoShift}}) = fields
 @inline _apply_shift(fields::Tuple, sh::Tuple{Vararg{Real}}) = map(Shifted, fields, sh)
 
@@ -293,14 +294,21 @@ function _finalize_steps(p::Plan, ws::Workspace, result::ScaleResults, stats::Tu
             push!(steps, FinalizeStep(out, member_array(accs, r), tag, binds))
         end
     end
-    return steps
+    return StepGroups(steps)
 end
 
-# Shifts live in a mutable holder so a prepared request re-centres on every new input.
-_shift_state(shift::Union{Bool,Symbol}, shifting::Bool, ::Type{Tin}, nbound::Int) where {Tin} =
-    shifting ? Ref(ntuple(_ -> zero(Tin), nbound)) : Ref(ntuple(_ -> NoShift(), nbound))
-_shift_state(shift::Union{Real,Tuple}, shifting::Bool, ::Type{Tin}, nbound::Int) where {Tin} =
-    Ref(shift isa Tuple ? map(Tin, shift) : ntuple(_ -> Tin(shift), nbound))
+# One shift per bound field: `bound` are those fields, `used` their positions among the caller's `nfields`.
+_shift_state(shift::Union{Bool,Symbol}, shifting::Bool, ::Type{Tin}, bound::Tuple, used::Tuple, nfields::Int) where {Tin} =
+    shifting ? Ref(map(_ -> zero(Tin), bound)) : map(_ -> NoShift(), bound)
+function _shift_state(shift::Union{Real,Tuple}, shifting::Bool, ::Type{Tin}, bound::Tuple, used::Tuple,
+                      nfields::Int) where {Tin}
+    shift isa Tuple && length(shift) != nfields && throw(ArgumentError("$(length(shift)) shift(s) for $nfields field(s)"))
+    return map((f, i) -> _pinned(f, shift, i, Tin), bound, used)
+end
+_pinned(field, shift, i::Int, ::Type{T}) where {T} = T(_pinned_value(shift, i))
+_pinned(::WeightSource, shift, i::Int, ::Type{T}) where {T} = zero(T)
+_pinned_value(shift::Real, i::Int) = shift
+_pinned_value(shift::Tuple, i::Int) = shift[i]
 
 "Largest sample `field_shift` averages over."
 const SHIFT_SAMPLES = 4096
@@ -365,7 +373,7 @@ release!(::Prepared) = nothing
 explain(io::IO, p::Prepared; kw...) = explain(io, p.plan; in_bytes = p.in_bytes, acc_bytes = sizeof(_composite(p)), kw...)
 
 "The per-field shifts a prepared request last accumulated against ([`NoShift`](@ref) when it does not)."
-shifts(p::Prepared) = p.shift[]
+shifts(p::Prepared) = _current_shift(p.shift)
 
 "`true` when a prepared request accumulates shifted observations."
 is_shifting(p::Prepared) = !(shifts(p) isa Tuple{Vararg{NoShift}})

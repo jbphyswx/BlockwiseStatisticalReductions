@@ -3,10 +3,10 @@
 A request names a set of windows. The convenient forms come first; everything resolves to the same list.
 
 ```julia
-blockstats(x, 8)                    # one isotropic tile size
-blockstats(x, [2, 4, 8])            # several isotropic sizes
-blockstats(x, [(4, 4, 1)])          # one anisotropic size (a 3-D input, last axis unreduced)
-blockstats(x, [(4, 4, 1), (8, 8, 2)])
+BSR.blockstats(x, 8)                    # one isotropic tile size
+BSR.blockstats(x, [2, 4, 8])            # several isotropic sizes
+BSR.blockstats(x, [(4, 4, 1)])          # one anisotropic size (a 3-D input, last axis unreduced)
+BSR.blockstats(x, [(4, 4, 1), (8, 8, 2)])
 ```
 
 For anything more, build a `ScaleSet` from a per-axis size generator, a placement, and a rule for
@@ -40,7 +40,7 @@ combining the axes.
 ## Combining axes
 
 ```julia
-ScaleSet((Dyadic(max = 64), Dyadic(max = 64), Fixed(1)); combine = Product())
+BSR.ScaleSet((BSR.Dyadic(max = 64), BSR.Dyadic(max = 64), BSR.Fixed(1)); combine = BSR.Product())
 ```
 
 - `Isotropic()` — all axes take the same size. `Isotropic((:x, :y))` couples only those two, leaving the
@@ -56,7 +56,7 @@ window covering the whole extent, and `min_elements` / `max_elements` to bound t
 Give the axes names and address them by name:
 
 ```julia
-blockstats(x, ScaleSet((h = Dyadic(max = 64), v = Fixed(1))); dimnames = (:h, :v), stats = (Mean(),))
+BSR.blockstats(x, BSR.ScaleSet((h = BSR.Dyadic(max = 64), v = BSR.Fixed(1))); dimnames = (:h, :v), stats = (BSR.Mean(),))
 ```
 
 The [DimensionalData extension](labeled.md) takes the names from the array instead.

@@ -8,10 +8,10 @@ tree of reductions that touches the data as close to once as possible — on CPU
 [![Coverage](https://codecov.io/gh/jbphyswx/BlockwiseStatisticalReductions/branch/main/graph/badge.svg)](https://codecov.io/gh/jbphyswx/BlockwiseStatisticalReductions)
 
 ```julia
-using BlockwiseStatisticalReductions
+using BlockwiseStatisticalReductions: BlockwiseStatisticalReductions as BSR
 
 x = randn(4096, 4096)
-r = blockstats(x, [2, 4, 8, 16, 32, 64]; stats = (Mean(), Var()))
+r = BSR.blockstats(x, [2, 4, 8, 16, 32, 64]; stats = (BSR.Mean(), BSR.Var()))
 
 r[(8, 8)].mean        # 512×512 array of tile means
 r[(64, 64)].var       # 64×64 array of tile variances
@@ -43,9 +43,9 @@ geometry object, all planned together, in any number of dimensions and with a di
 ![Tiles, strided windows, anchors and anisotropic windows](docs/src/assets/windows.png)
 
 ```julia
-blockstats(x, ScaleSet(Sizes([16]); placement = Stride(4)); stats = (Mean(), Var()))
-blockstats(x, ScaleSet((Dyadic(max = 64), Dyadic(max = 64), Fixed(1)); combine = Product()); stats = (Mean(),))
-blockstats(x, spec; stats = (Mean(),), edge = Partial())     # keep the clipped edge, with its true counts
+BSR.blockstats(x, BSR.ScaleSet(BSR.Sizes([16]); placement = BSR.Stride(4)); stats = (BSR.Mean(), BSR.Var()))
+BSR.blockstats(x, BSR.ScaleSet((BSR.Dyadic(max = 64), BSR.Dyadic(max = 64), BSR.Fixed(1)); combine = BSR.Product()); stats = (BSR.Mean(),))
+BSR.blockstats(x, spec; stats = (BSR.Mean(),), edge = BSR.Partial())     # keep the clipped edge, with its true counts
 ```
 
 ## What it computes
@@ -56,7 +56,7 @@ blockstats(x, spec; stats = (Mean(),), edge = Partial())     # keep the clipped 
   over both arrays, not three.
 
   ```julia
-  blockstats((u = u, w = w), [8]; stats = (var_u = Var(:u), var_w = Var(:w), flux = Cov(:u, :w)))
+  BSR.blockstats((u = u, w = w), [8]; stats = (var_u = BSR.Var(:u), var_w = BSR.Var(:w), flux = BSR.Cov(:u, :w)))
   ```
 
 - **Numerics that hold up.** Welford lifts, Chan/Pébay merges, two-pass second moments inside each box,

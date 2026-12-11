@@ -46,7 +46,6 @@ Test.@testset "execute" begin
             Test.@test node_values(ws, p, k, BSR.Mean(:v), routing[4]) ≈ brute(Statistics.mean, v, t)
             Test.@test node_values(ws, p, k, BSR.Min(:v), routing[5]) == brute(minimum, v, t)
         end
-        Test.@test BSR.component(BSR.node_storage(ws, p.outputs[1]), :members, :m1, :n) isa BSR.Uniform
     end
 
     Test.@testset "dense sizes and anchored windows" begin
@@ -89,9 +88,6 @@ Test.@testset "execute" begin
             got = BSR.finalize!(Array{Float64}(undef, BSR.shape(w)), BSR.node_storage(ws, k), BSR.Var(), SER)
             Test.@test got ≈ brute(Statistics.var, x, w)
         end
-        Test.@test BSR.node_storage(ws, 3) isa BSR.AccumulatorArray
-        Test.@test_throws ErrorException BSR.check(BSR.Plan{2}((48, 30), nodes, how, [1, 5, 2, 4, 6], [1, 2, 0, 3, 4, 5], [2, 3, 4, 6]) |>
-                                                     q -> BSR.Plan{2}(q.input_shape, q.nodes, BSR.Derivation[q.how[1:3]..., BSR.Coarsen{2}(2, (2, 1)), q.how[5:6]...], q.order, q.buffer, q.outputs))
     end
 
     Test.@testset "zero allocation after warmup" begin

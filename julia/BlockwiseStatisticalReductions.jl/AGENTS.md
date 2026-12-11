@@ -47,8 +47,8 @@ them; see the performance page for the numbers.
 
 | trigger | adds |
 |---|---|
-| OhMyThreads | threaded kernel methods, threaded `kernel_limits` |
-| KernelAbstractions | device kernels, `is_gpu_array`, device `field_shift` |
+| OhMyThreads | threaded kernel methods, threaded `kernel_limits`, `has_kernels` |
+| KernelAbstractions | device kernels, `device_backend`, `has_kernels`, device `field_shift` |
 | CUDA | launch configuration from device attributes |
 | DimensionalData | `DimArray`/`DimStack` in and out, `Intervals(Center())` output lookups |
 | NCDatasets / Zarr | labelled variables read straight from a file or store |
@@ -61,7 +61,7 @@ them; see the performance page for the numbers.
 runs; add `julia_args = ["-t4"]` to exercise threading.
 
 - Correctness: brute-force references in `test/testutils.jl`; accuracy against `BigFloat`; cross-backend
-  parity (serial == threaded == KA.CPU bit-identical for one plan; GPU and cross-process approximate).
+  parity (serial == threaded == JLArray bit-identical for one plan; GPU and cross-process approximate).
 - `test_mpi.jl` shells out to `mpiexec -n 2` and `-n 3`; `test_distributed.jl` starts its own workers.
   Together those are about 2.5 minutes of the ~6-minute suite, nearly all of it process startup.
 - Development uses a warm Revise REPL and targeted scripts. The full suite is a release check, run once

@@ -64,7 +64,7 @@ end
 forget!(key::Tuple{Int,Int}) = (delete!(SLABS, key); nothing)
 
 function BSR.prepare_on(fields, scales, backend::CB.AbstractDistributedBackend;
-                        stats::Union{Tuple,NamedTuple}, edge::BSR.EdgePolicy = BSR.Truncate(),
+                        stats::Union{Tuple,NamedTuple}, edge::BSR.EdgePolicy = BSR.default_edge(scales),
                         weights = nothing, dimnames = nothing, spacing = nothing, kw...)
     fs = BSR._fieldtuple(fields)
     BSR._check_fields(fs)

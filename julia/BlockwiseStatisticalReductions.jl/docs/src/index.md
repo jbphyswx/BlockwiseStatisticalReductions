@@ -5,14 +5,14 @@ tree of reductions that touches the data as close to once as possible — on CPU
 processes.
 
 ```julia
-using BlockwiseStatisticalReductions
+using BlockwiseStatisticalReductions: BlockwiseStatisticalReductions as BSR
 
 x = randn(4096, 4096)
-r = blockstats(x, [2, 4, 8, 16, 32, 64]; stats = (Mean(), Var()))
+r = BSR.blockstats(x, [2, 4, 8, 16, 32, 64]; stats = (BSR.Mean(), BSR.Var()))
 
 r[(8, 8)].mean        # 512×512 array of tile means
 r[(64, 64)].var       # 64×64 array of tile variances
-scales(r)             # the sizes that were produced
+BSR.scales(r)         # the sizes that were produced
 ```
 
 ![Tile means at four scales from one pass](assets/scales.png)

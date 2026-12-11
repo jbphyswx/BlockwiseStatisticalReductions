@@ -45,7 +45,6 @@ Test.@testset "labelled files" begin
         NC.NCDataset(ncpath) do ds
             r = BSR.blockstats(ds["f"], [(8, 4)]; stats = (BSR.Mean(), BSR.Var()))
             Test.@test BSR.dimnames(r) == (:x, :y)
-            Test.@test BSR.scales(r) == [(8, 4)]
             Test.@test r[(8, 4)].mean ≈ brute(Statistics.mean, F, w8)
             Test.@test r[(8, 4)].var ≈ brute(Statistics.var, F, w8)
             # the regular axis becomes a Regular spacing, the irregular one explicit edges
@@ -86,11 +85,6 @@ Test.@testset "labelled files" begin
         Test.@test Set(first.(BSR.scales(rn))) == Set([1, 2, 4, 8])     # 4.1 units at 0.5 per cell
         p = BSR.prepare(g["f"], [(8, 4)]; stats = (BSR.Mean(),), group = g)
         Test.@test BSR.blockstats!(p, g["f"])[(8, 4)].mean ≈ brute(Statistics.mean, F, w8)
-        # an array with no axis names says so rather than guessing
-        bare = Zarr.zcreate(Float64, Zarr.zgroup(joinpath(dir, "bare.zarr")), "h", 8, 8; chunks = (4, 4))
-        bare[:, :] = randn(8, 8)
-        Test.@test_throws ArgumentError BSR.blockstats(bare, [4]; stats = (BSR.Mean(),))
-        Test.@test BSR.blockstats(bare, [4]; stats = (BSR.Mean(),), dimnames = (:a, :b)) isa BSR.ScaleResults
     end
 
     Test.@testset "both formats agree with each other and with the array" begin

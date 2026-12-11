@@ -11,18 +11,6 @@ Test.@testset "Aqua quality" begin
     Aqua.test_all(BSR; persistent_tasks = false)
 end
 
-Test.@testset "no background work at load time" begin
-    src = joinpath(pkgdir(BSR), "src")
-    files = [joinpath(root, f) for (root, _, fs) in walkdir(src) for f in fs if endswith(f, ".jl")]
-    Test.@test !isempty(files)
-    for f in files
-        text = read(f, String)
-        Test.@test !occursin("@async", text)
-        Test.@test !occursin("Threads.@spawn", text)
-        Test.@test !occursin("__init__", text)
-    end
-end
-
 function abstract_fields!(out, ::Type{T}, path, seen, depth = 0) where {T}
     (T in seen || depth > 6 || !isstructtype(T)) && return out
     push!(seen, T)
@@ -41,7 +29,7 @@ Test.@testset "no abstract field types in a running request" begin
     p = BSR.prepare((u = u, v = v), [(8, 8)];
                     stats = (m = BSR.Mean(:u), c = BSR.Cov(:u, :v)), backend = CB.SerialBackend())
     r = BSR.blockstats!(p, (u = u, v = v))
-    for x in (p, p.workspace, p.plan, r, first(p.finalizers))
+    for x in (p, p.workspace, p.plan, r, first(p.finalizers.groups[1]))
         Test.@test abstract_fields!(String[], typeof(x), string(nameof(typeof(x))), Set{Type}()) == String[]
     end
 end

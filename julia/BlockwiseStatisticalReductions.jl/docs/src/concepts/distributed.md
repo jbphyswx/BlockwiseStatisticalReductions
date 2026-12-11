@@ -25,12 +25,14 @@ overlapping windows produce. One halo, exchanged once before any compute, handle
 SPMD: each rank already holds its slab and passes it as `Partitioned`.
 
 ```julia
-using MPI, ComputationalBackends
+using MPI: MPI
+using ComputationalBackends: ComputationalBackends as CB
+using BlockwiseStatisticalReductions: BlockwiseStatisticalReductions as BSR
 MPI.Init()
 
-r = blockstats(Partitioned(my_slab; axis = 3), [4, 8, 16];
-               stats = (Mean(), Var()),
-               backend = CB.MPIBackend(CB.SerialBackend(), MPI.COMM_WORLD))
+r = BSR.blockstats(BSR.Partitioned(my_slab; axis = 3), [4, 8, 16];
+                   stats = (BSR.Mean(), BSR.Var()),
+                   backend = CB.MPIBackend(CB.SerialBackend(), MPI.COMM_WORLD))
 ```
 
 `Partitioned(fields; axis)` says only which axis is split; the global tensor is the concatenation of every
@@ -45,17 +47,18 @@ windows in global coordinates so `geometry` reports where they sit in the whole 
 One process owns the tensor and scatters slabs of the last axis to the workers.
 
 ```julia
-using Distributed
-addprocs(4)
-@everywhere using BlockwiseStatisticalReductions
+using Distributed: Distributed
+Distributed.addprocs(4)
+Distributed.@everywhere using BlockwiseStatisticalReductions: BlockwiseStatisticalReductions
 
-r = blockstats(x, [4, 8, 16]; stats = (Mean(), Var()),
-               backend = CB.DistributedBackend(CB.SerialBackend()))
-release!(p)   # give the worker buffers back when done with a prepared handle
+p = BSR.prepare(x, [4, 8, 16]; stats = (BSR.Mean(), BSR.Var()),
+                backend = CB.DistributedBackend(CB.SerialBackend()))
+r = BSR.blockstats!(p, x)
+BSR.release!(p)   # give the worker buffers back when done with the prepared handle
 ```
 
-Every worker needs `@everywhere using BlockwiseStatisticalReductions`; the request says so plainly if one
-does not have it.
+Every worker needs `@everywhere using BlockwiseStatisticalReductions: BlockwiseStatisticalReductions`; the
+request says so plainly if one does not have it.
 
 A worker keeps its buffers and its prepared plan between calls, so what crosses a process boundary per
 call is the slab's cells out and its share of the results back — never a plan, and never the whole tensor

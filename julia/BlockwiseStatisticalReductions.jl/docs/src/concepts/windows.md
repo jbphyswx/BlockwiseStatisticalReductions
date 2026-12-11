@@ -55,7 +55,7 @@ and the tests check every true case against brute-force sets of covered indices 
 `geometry(r, key)` reports it:
 
 ```julia
-g = geometry(r, (8, 8))
+g = BSR.geometry(r, (8, 8))
 g.origins     # 0-based origins per axis
 g.ranges      # the input index range each output cell covers
 g.bounds      # physical (low, high) per output cell, when a spacing is known

@@ -112,7 +112,8 @@ function _solve(shape::NTuple{N,Int}, targets::Vector{Window{N}}, limits::Kernel
     M = collect(1:length(targets))
     pool = collect(length(targets)+1:length(nodes))
     # Splitters that keep base boxes within the tile limit are mandatory, not optional.
-    mandatory = [k for k in pool if nodes[k].window in splitter_candidates(targets, shape, limits.max_tile_elements)]
+    splitters = splitter_candidates(targets, shape, limits.max_tile_elements)
+    mandatory = [k for k in pool if nodes[k].window in splitters]
     append!(M, mandatory)
     filter!(k -> !(k in mandatory), pool)
     keys = _keys(s, M)

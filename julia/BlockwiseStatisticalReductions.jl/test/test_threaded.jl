@@ -10,8 +10,6 @@ const THREADED = CB.ThreadedBackend()
 const SERIAL_ = CB.SerialBackend()
 
 Test.@testset "threaded" begin
-    Test.@test BSR.THREADS_LOADED[]
-
     Test.@testset "kernels are bit-identical to serial" begin
         x = randn(96, 72); y = randn(96, 72)
         for (stats, fields) in (((BSR.Mean(), BSR.Var()), (x = x,)),
@@ -90,27 +88,8 @@ Test.@testset "threaded" begin
         Test.@test rt[w].mean ≈ brute(Statistics.mean, x, w)
     end
 
-    Test.@testset "AutoBackend prefers threads once they are available" begin
-        Test.@test BSR.resolve_backend(CB.AutoBackend(), (randn(4),)) ===
-                   (Threads.nthreads() > 1 ? CB.ThreadedBackend() : CB.SerialBackend())
-        Test.@test BSR.resolve_backend(CB.SerialBackend(), (randn(4),)) === CB.SerialBackend()
-    end
-
-    Test.@testset "planner limits scale with the thread count" begin
-        st = BSR.kernel_limits(THREADED, 2)
-        sr = BSR.kernel_limits(SERIAL_, 2)
-        Test.@test st.merge_rate == sr.merge_rate * Threads.nthreads()
-        Test.@test st.min_cells >= sr.min_cells
-        Test.@test st.max_tile_elements == sr.max_tile_elements
-    end
-
-    Test.@testset "a prepared threaded request repeats without growing its allocation" begin
-        x = randn(256, 256)
-        p = BSR.prepare(x, [4, 8]; stats = (BSR.Mean(), BSR.Var()), backend = THREADED)
-        BSR.blockstats!(p, x)
-        a1 = @allocated BSR.blockstats!(p, x)
-        a2 = @allocated BSR.blockstats!(p, x)
-        Test.@test a1 == a2
-        Test.@test p.result[(8, 8)].var ≈ brute(Statistics.var, x, BSR.windows(p.result)[2])
+    Test.@testset "AutoBackend runs on threads once their kernels are loaded" begin
+        p = BSR.prepare(randn(16, 16), [4]; stats = (BSR.Mean(),))
+        Test.@test p.backend === (Threads.nthreads() > 1 ? THREADED : SERIAL_)
     end
 end

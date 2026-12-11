@@ -1,23 +1,20 @@
 # The same request on several backends.
-using BlockwiseStatisticalReductions
+using BlockwiseStatisticalReductions: BlockwiseStatisticalReductions as BSR
 using ComputationalBackends: ComputationalBackends as CB
 using OhMyThreads: OhMyThreads
-using KernelAbstractions: KernelAbstractions as KA
-using Random
+using Random: Random
 
 Random.seed!(7)
 x = randn(512, 512)
-stats = (Mean(), Var())
+stats = (BSR.Mean(), BSR.Var())
 
-serial = blockstats(x, [8, 16]; stats = stats, backend = CB.SerialBackend())
-threaded = blockstats(x, [8, 16]; stats = stats, backend = CB.ThreadedBackend())
-gpu = blockstats(x, [8, 16]; stats = stats, backend = CB.GPUBackend(KA.CPU()))
+serial = BSR.blockstats(x, [8, 16]; stats = stats, backend = CB.SerialBackend())
+threaded = BSR.blockstats(x, [8, 16]; stats = stats, backend = CB.ThreadedBackend())
 
 println("threads available: ", Threads.nthreads())
 println("threaded matches serial exactly: ", threaded[(8, 8)].var == serial[(8, 8)].var)
-println("KA.CPU matches serial exactly:   ", gpu[(8, 8)].var == serial[(8, 8)].var)
 
-# `AutoBackend` is the default and picks for you: a device backend for device arrays,
-# threads when more than one is available, else serial.
-auto = blockstats(x, [8]; stats = stats)
+# `AutoBackend` is the default and picks for you: the device of device arrays (`blockstats(CuArray(x), …)`
+# with `using KernelAbstractions` runs on that GPU), threads when more than one is available, else serial.
+auto = BSR.blockstats(x, [8]; stats = stats)
 println("auto agrees: ", auto[(8, 8)].mean ≈ serial[(8, 8)].mean)

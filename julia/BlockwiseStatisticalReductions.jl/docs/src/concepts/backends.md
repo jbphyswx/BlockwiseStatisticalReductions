@@ -6,14 +6,14 @@ Every entry point takes a `backend` keyword, dispatched on the abstract types of
 ```julia
 using ComputationalBackends: ComputationalBackends as CB
 
-blockstats(x, [8]; stats = (Mean(),), backend = CB.SerialBackend())
-blockstats(x, [8]; stats = (Mean(),), backend = CB.ThreadedBackend())
-blockstats(x, [8]; stats = (Mean(),), backend = CB.GPUBackend(KernelAbstractions.CPU()))
+BSR.blockstats(x, [8]; stats = (BSR.Mean(),), backend = CB.SerialBackend())
+BSR.blockstats(x, [8]; stats = (BSR.Mean(),), backend = CB.ThreadedBackend())
+BSR.blockstats(cx, [8]; stats = (BSR.Mean(),), backend = CB.GPUBackend(CUDA.CUDABackend()))
 ```
 
-`CB.AutoBackend()` is the default: a GPU backend when the fields are device arrays and the
-KernelAbstractions extension is loaded, else threads when OhMyThreads is loaded and more than one is
-available, else serial.
+`CB.AutoBackend()` is the default: the device backend `KernelAbstractions.get_backend` reports when the
+fields are device arrays, else threads when OhMyThreads is loaded and more than one is available, else
+serial. Fields on different devices throw.
 
 A backend whose extension is not loaded says so rather than failing obscurely.
 
@@ -45,8 +45,7 @@ at allocate time.
 A device reports `scan_ok = false` — the two-stack sliding scan carries a dependency along its axis — so
 the planner composes instead. A per-cell scan kernel exists for a caller who builds that step by hand.
 
-Parity is tested on `KernelAbstractions.CPU()` and JLArrays on every run; real CUDA hardware is a separate
-gated job in `gpu/`.
+Parity is tested on JLArrays on every run; real CUDA hardware is a separate gated job in `gpu/`.
 
 ## Across processes
 

@@ -28,12 +28,60 @@ struct ScanStep{O,P,SC}
 end
 
 """
+    StepGroups(steps)
+
+Steps of mixed concrete types held as one typed vector per type, with `order` recording where each step
+sits so they replay in their original sequence. Running them branches on the group rather than
+dispatching at run time, at one compiled branch per distinct step type however many steps there are.
+"""
+struct StepGroups{G<:Tuple}
+    groups::G
+    order::Vector{Tuple{Int,Int}}
+end
+function StepGroups(steps::AbstractVector)
+    index = Dict{DataType,Int}()
+    lists = Vector[]
+    order = Tuple{Int,Int}[]
+    for s in steps
+        T = typeof(s)
+        g = get!(index, T) do
+            push!(lists, T[])
+            length(lists)
+        end
+        push!(lists[g], s)
+        push!(order, (g, length(lists[g])))
+    end
+    groups = Tuple(lists)
+    return StepGroups{typeof(groups)}(groups, order)
+end
+
+"Call `f(step, args...)` on every step of `sg`, in order."
+@inline function foreach_step(f::F, sg::StepGroups, args...) where {F}
+    for (g, i) in sg.order
+        _call_in(f, sg.groups, g, i, args...)
+    end
+    return nothing
+end
+
+@generated function _call_in(f::F, groups::G, g::Int, i::Int, args...) where {F,G<:Tuple}
+    ex = :(error("internal: no step group ", g))
+    for k in fieldcount(G):-1:1
+        ex = :(g == $k ? f(@inbounds(groups[$k][i]), args...) : $ex)
+    end
+    return quote
+        Base.@_inline_meta
+        $ex
+        return nothing
+    end
+end
+
+"""
     Workspace{N}
 
 Storage for a plan: one `AccumulatorArray` per buffer, a storage handle per node (views for restrides),
 and the prepared steps `run!` executes.
 """
-struct Workspace{N,S<:Tuple}
+struct Workspace{N,S<:StepGroups}
     buffers::Vector{Any}
     storage::Vector{Any}
     steps::S
@@ -79,7 +127,7 @@ function allocate(p::Plan{N}, ::Type{A}, prototype::AbstractArray; uniform_count
         is_view(d) || continue
         storage[k] = subarray(storage[d.parent], d.sel)
     end
-    steps = Tuple(_step(p, k, storage, prototype) for k in p.order)
+    steps = StepGroups(Any[_step(p, k, storage, prototype) for k in p.order])
     return Workspace{N,typeof(steps)}(buffers, storage, steps)
 end
 
@@ -108,15 +156,14 @@ end
 
 function _step(p::Plan{N}, k::Int, storage, prototype::AbstractArray) where {N}
     d, n = p.how[k], p.nodes[k]
-    proto = prototype
     if d isa Base_
-        return BaseStep(storage[k], _like(proto, n.window), Val(static_shape(n.window)))
+        return BaseStep(storage[k], _like(prototype, n.window), Val(static_shape(n.window)))
     elseif d isa Coarsen
         parent = p.nodes[d.parent]
         grid = ntuple(a -> tiled(parent.shape[a], d.k[a], n.window[a].partial ? Partial() : Truncate()), Val(N))
-        return CoarsenStep(storage[k], storage[d.parent], _like(proto, grid), Val(static_shape(grid)))
+        return CoarsenStep(storage[k], storage[d.parent], _like(prototype, grid), Val(static_shape(grid)))
     elseif d isa Compose
-        return ComposeStep(storage[k], storage[d.a], storage[d.b], d.axis, _like(proto, d.amap), _like(proto, d.bmap))
+        return ComposeStep(storage[k], storage[d.a], storage[d.b], d.axis, _like(prototype, d.amap), _like(prototype, d.bmap))
     elseif d isa Scan
         A = eltype(storage[k])
         return ScanStep(storage[k], storage[d.parent], d.axis, d.size, d.partial, ScanScratch(A, d.size))

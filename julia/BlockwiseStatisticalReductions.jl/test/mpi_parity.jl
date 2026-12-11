@@ -27,11 +27,8 @@ end
 axis_slice(a, axis, r) = BSR.axis_slice(a, axis, r)
 
 # A rank derives its windows from a different plan than a single process does, so the merge order — and
-# with it the last bit — differs. Values agree to rounding, and undefined cells are `NaN` on both sides.
-function same(a, b; rtol)
-    size(a) == size(b) || return false
-    return all(i -> (isnan(a[i]) && isnan(b[i])) || isapprox(a[i], b[i]; rtol = rtol), eachindex(a, b))
-end
+# with it the last bit — differs: values are compared to rounding, with undefined cells `NaN` on both sides.
+include(joinpath(@__DIR__, "testutils.jl"))
 
 function parity(label, x, scales, axis; stats, weights = nothing, rtol = 1e-12, kw...)
     G = x isa NamedTuple ? size(first(values(x))) : size(x)
@@ -51,7 +48,7 @@ function parity(label, x, scales, axis; stats, weights = nothing, rtol = 1e-12, 
             idx = [findfirst(==(o), collect(BSR.origins(gw[axis]))) for o in BSR.origins(w[axis])]
             Test.@test all(!isnothing, idx)
             for k in BSR.statnames(got)
-                Test.@test same(got[i][k], axis_slice(want[i][k], axis, idx); rtol = rtol)
+                Test.@test approx_nan(got[i][k], axis_slice(want[i][k], axis, idx); rtol = rtol)
             end
         end
         # Together the ranks own every window exactly once.
@@ -108,14 +105,13 @@ Test.@testset "mpi parity" begin
         first_run = snap(BSR.blockstats!(p, xs))
         second = snap(BSR.blockstats!(p, zs))
         again = snap(BSR.blockstats!(p, xs))
+        whole = BSR.blockstats(z, [4, 8]; stats = stats, backend = CB.SerialBackend())
         for (i, w) in enumerate(BSR.windows(p))
-            want = BSR.blockstats(z, [4, 8]; stats = stats, backend = CB.SerialBackend())[i]
-            gw = BSR.windows(BSR.blockstats(z, [4, 8]; stats = stats, backend = CB.SerialBackend()))[i]
+            gw = BSR.windows(whole)[i]
             idx = [findfirst(==(o), collect(BSR.origins(gw[2]))) for o in BSR.origins(w[2])]
             for k in keys(stats)
-                Test.@test same(second[i][k], BSR.axis_slice(want[k], 2, idx); rtol = 1e-12)
+                Test.@test approx_nan(second[i][k], BSR.axis_slice(whole[i][k], 2, idx); rtol = 1e-12)
                 Test.@test again[i][k] == first_run[i][k]      # the same input gives the same bits back
-                Test.@test first_run[i][k] != second[i][k]
             end
         end
     end

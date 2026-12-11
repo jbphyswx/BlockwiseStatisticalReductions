@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         # 1.11 is the floor ([workspace] and [sources] need it); '1' tracks the latest stable.
-        version: ['1.11', '1']
+        version: ['1.11', '1.12', '1']
         include:
           - version: 'nightly'
     continue-on-error: ${{ matrix.version == 'nightly' }}
@@ -35,9 +35,9 @@ jobs:
       - uses: julia-actions/julia-buildpkg@v1
         with:
           project: julia/BlockwiseStatisticalReductions.jl
-      # The suite covers every backend on one runner: the GPU kernels through the KernelAbstractions
-      # CPU backend and JLArrays, MPI through the `mpiexec` MPICH_jll ships, and Distributed through
-      # workers it starts itself. No GPU and no system MPI are needed.
+      # The suite covers every backend on one runner: the GPU kernels through JLArrays, MPI through the
+      # `mpiexec` MPICH_jll ships, and Distributed through workers it starts itself. No GPU and no system
+      # MPI are needed.
       - uses: julia-actions/julia-runtest@v1
         with:
           project: julia/BlockwiseStatisticalReductions.jl

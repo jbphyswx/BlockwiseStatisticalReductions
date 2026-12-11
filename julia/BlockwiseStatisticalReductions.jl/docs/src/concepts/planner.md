@@ -54,8 +54,8 @@ identical; the same *request* on two backends agrees to rounding.
 ## Reading a plan
 
 ```julia
-p = prepare(x, [2, 4, 8, 16, 32, 64]; stats = (Mean(), Var()))
-explain(p)
+p = BSR.prepare(x, [2, 4, 8, 16, 32, 64]; stats = (BSR.Mean(), BSR.Var()))
+BSR.explain(p)
 ```
 
 reports the derivation of every node, the number of passes over the input, bytes read and written, merges,

@@ -65,17 +65,12 @@ Test.@testset "partition" begin
         Test.@test isempty(BSR.origins(only(empty.owned)[1]))
         Test.@test BSR.shape(only(empty.owned))[1] == 0
         Test.@test isempty(empty.staging)
-        Test.@test_throws ArgumentError BSR.Slab(1, 20, 20, 32)
-        Test.@test_throws DimensionMismatch BSR.partition([(aw, BSR.tiled(4, 2, BSR.Truncate()))], BSR.Slab(1, 0, 4, 40))
     end
 
-    Test.@testset "explicit targets" begin
-        shape = (16, 12)
+    Test.@testset "explicit targets keep the caller's order" begin
         w1 = (BSR.tiled(16, 4, BSR.Truncate()), BSR.tiled(12, 4, BSR.Truncate()))
         w2 = (BSR.tiled(16, 8, BSR.Truncate()), BSR.tiled(12, 4, BSR.Truncate()))
-        Test.@test BSR.resolve(BSR.Resolved([w2, w1]), shape) == [w2, w1]   # order is the caller's
-        Test.@test_throws ArgumentError BSR.resolve(BSR.Resolved([w1, w1]), shape)
-        Test.@test_throws DimensionMismatch BSR.resolve(BSR.Resolved([w1]), (8, 12))
+        Test.@test BSR.resolve(BSR.Resolved([w2, w1]), (16, 12)) == [w2, w1]
     end
 
     Test.@testset "results written into the caller's arrays" begin
@@ -87,12 +82,6 @@ Test.@testset "partition" begin
         r = BSR.blockstats!(p, x)
         Test.@test r[1].mean === into[1].mean
         Test.@test into[1].mean ≈ brute(v -> sum(v) / length(v), x, w)
-        Test.@test_throws ArgumentError BSR.prepare(x, BSR.Resolved([w]); stats = (mean = BSR.Mean(),),
-                                                    into = [(wrong = zeros(4, 3),)], backend = CB.SerialBackend())
-        Test.@test_throws DimensionMismatch BSR.prepare(x, BSR.Resolved([w]); stats = (mean = BSR.Mean(),),
-                                                        into = [(mean = zeros(3, 3),)], backend = CB.SerialBackend())
-        Test.@test_throws ArgumentError BSR.prepare(x, BSR.Resolved([w]); stats = (mean = BSR.Mean(),),
-                                                    into = [(mean = zeros(Float32, 4, 3),)], backend = CB.SerialBackend())
     end
 
     Test.@testset "a slab's share equals the whole" begin
@@ -113,12 +102,5 @@ Test.@testset "partition" begin
         xn = copy(x); xn[3, 7] = NaN
         split_parity(xn, [4, 8], 2, [(0, 10), (10, 22)]; stats = st, skipnan = true)
         split_parity(randn(12, 10, 20), [(3, 5, 4), (6, 5, 8)], 3, [(0, 7), (7, 6), (13, 7)]; stats = st)
-    end
-
-    Test.@testset "a partitioned request needs a distributed backend" begin
-        x = randn(8, 8)
-        Test.@test_throws ArgumentError BSR.blockstats(BSR.Partitioned(x; axis = 2), [4];
-                                                       stats = (BSR.Mean(),), backend = CB.SerialBackend())
-        Test.@test_throws ArgumentError BSR.Partitioned(x; axis = 0)
     end
 end

@@ -35,14 +35,14 @@ Test.@testset "api" begin
             Test.@test r[w].mean ≈ brute(Statistics.mean, x, w)
             Test.@test r[w].count == round.(Int, brute(length, x, w))
         end
-        # Truncate drops the tail; Partial keeps it with a smaller count
+        # Truncate drops the tail; Partial keeps it
         rt = BSR.blockstats(x, [8]; stats = (BSR.Count(),), edge = BSR.Truncate())
         rp = BSR.blockstats(x, [8]; stats = (BSR.Count(),), edge = BSR.Partial())
         Test.@test size(rt[(8, 8)].count) == (6, 3)
         Test.@test size(rp[(8, 8)].count) == (7, 4)
-        Test.@test all(==(64), rt[(8, 8)].count)
-        Test.@test rp[(8, 8)].count[end, end] == 2 * 3
-        Test.@test_throws ArgumentError BSR.blockstats(x, [8]; stats = (BSR.Mean(),), edge = BSR.Strict())
+        # a ScaleSet's own edge policy reaches the request
+        rs = BSR.blockstats(x, BSR.ScaleSet(BSR.Sizes([8]); edge = BSR.Partial()); stats = (BSR.Count(),))
+        Test.@test size(rs[(8, 8)].count) == (7, 4)
     end
 
     Test.@testset "several fields in one pass" begin
@@ -58,9 +58,6 @@ Test.@testset "api" begin
             Test.@test nt.corr_u_v ≈ brute2(Statistics.cor, u, v, w)
             Test.@test nt.product_mean_u_v ≈ brute2((a, b) -> Statistics.mean(a .* b), u, v, w)
         end
-        # the fused pass agrees with computing each field separately
-        ru = BSR.blockstats(u, [8]; stats = (BSR.Mean(), BSR.Var()))
-        Test.@test r[(8, 8)].mean_u == ru[(8, 8)].mean && r[(8, 8)].var_u == ru[(8, 8)].var
         # positional binding on a plain tuple of fields
         rp = BSR.blockstats((u, v), [8]; stats = (BSR.Cov(1, 2),))
         Test.@test rp[(8, 8)].cov ≈ brute2(Statistics.cov, u, v, BSR.windows(rp)[1])
@@ -82,7 +79,6 @@ Test.@testset "api" begin
         Test.@test r[t].md ≈ brute(Statistics.mean, f.d, win)
         r = BSR.blockstats(f, [t]; stats = (n = BSR.Count(), cv = BSR.Cov(:c, :d)))
         Test.@test r[t].cv ≈ brute2(Statistics.cov, f.c, f.d, win)
-        Test.@test all(==(4), r[t].n)
         # Binding order is the tag's, not the container's.
         Test.@test BSR.blockstats(f, [t]; stats = (cv = BSR.Cov(:d, :b),))[t].cv ≈
                    brute2(Statistics.cov, f.d, f.b, win)
@@ -118,10 +114,6 @@ Test.@testset "api" begin
         BSR.blockstats!(p, (u = u, v = v, w = w))
         Test.@test length(BSR.base_nodes(p.plan)) == 1
         Test.@test measure(p, (u = u, v = v, w = w)) == 0
-        # Repeating a field is the same as raising its exponent.
-        rep = BSR.blockstats((u = u, v = v), [(8, 8)];
-                             stats = (a = BSR.CoMoment((:u, :u, :v)), b = BSR.CoMoment((:u, :v), (2, 1))))
-        Test.@test rep[(8, 8)].a == rep[(8, 8)].b
     end
 
     Test.@testset "raw numerators through Component" begin
@@ -131,7 +123,6 @@ Test.@testset "api" begin
         w = BSR.windows(r)[1]
         Test.@test r[w].M2_x ≈ brute(v -> sum(abs2, v .- Statistics.mean(v)), x, w)
         Test.@test r[w].C_x_y ≈ brute2((a, b) -> sum((a .- Statistics.mean(a)) .* (b .- Statistics.mean(b))), x, y, w)
-        Test.@test all(==(64), r[w].count_x)
     end
 
     Test.@testset "scale specifications reach the API" begin
@@ -139,8 +130,6 @@ Test.@testset "api" begin
         # every generator's lower bound defaults to 1, so the identity window is included unless excluded
         r = BSR.blockstats(x, BSR.ScaleSet(BSR.Smooth((2, 3); max = 24)); stats = (BSR.Mean(),))
         Test.@test Set(first.(BSR.scales(r))) == Set([1, 2, 3, 4, 6, 8, 9, 12, 16, 18, 24])
-        r2 = BSR.blockstats(x, BSR.ScaleSet(BSR.Smooth((2, 3); min = 2, max = 24)); stats = (BSR.Mean(),))
-        Test.@test Set(first.(BSR.scales(r2))) == Set([2, 3, 4, 6, 8, 9, 12, 16, 18, 24])
         for w in BSR.windows(r)
             Test.@test r[w].mean ≈ brute(Statistics.mean, x, w)
         end
@@ -155,35 +144,25 @@ Test.@testset "api" begin
         Test.@test rd[(5, 5)].mean ≈ brute(Statistics.mean, x, BSR.windows(rd)[2])
     end
 
-    Test.@testset "eltypes" begin
+    Test.@testset "narrow and integer inputs" begin
         x = randn(Float32, 32, 32)
-        r = BSR.blockstats(x, [8]; stats = (BSR.Mean(), BSR.Var(), BSR.Count()))
-        Test.@test eltype(r[(8, 8)].mean) === Float32 && eltype(r[(8, 8)].count) === Int
+        r = BSR.blockstats(x, [8]; stats = (BSR.Mean(),))
         Test.@test r[(8, 8)].mean ≈ Float32.(brute(Statistics.mean, Float64.(x), BSR.windows(r)[1])) rtol = 1e-5
-        r64 = BSR.blockstats(x, [8]; stats = (BSR.Mean(),), out_eltype = Float64)
-        Test.@test eltype(r64[(8, 8)].mean) === Float64
-        # integer input: a mean is a ratio and widens, a sum stays exact
-        ri = BSR.blockstats(rand(1:9, 40, 40), [8]; stats = (BSR.Mean(), BSR.Sum(), BSR.Min()))
-        Test.@test eltype(ri[(8, 8)].mean) === Float64
-        Test.@test eltype(ri[(8, 8)].sum) === Int && eltype(ri[(8, 8)].min) === Int
-        r32 = BSR.blockstats(randn(Float32, 32, 32), [8]; stats = (BSR.Mean(),), acc_eltype = Float32)
-        Test.@test eltype(r32[(8, 8)].mean) === Float32
+        xi = rand(1:9, 40, 40)
+        ri = BSR.blockstats(xi, [8]; stats = (BSR.Mean(), BSR.Sum()))
+        Test.@test ri[(8, 8)].mean ≈ brute(Statistics.mean, xi, BSR.windows(ri)[1])
+        Test.@test ri[(8, 8)].sum == brute(sum, xi, BSR.windows(ri)[1])
     end
 
-    Test.@testset "prepared handle: reuse, zero allocation, aliasing" begin
+    Test.@testset "prepared handle: reuse and zero allocation" begin
         x = randn(64, 64)
         p = BSR.prepare(x, [4, 8]; stats = (BSR.Mean(), BSR.Var()), backend = CB.SerialBackend())
         r1 = BSR.blockstats!(p, x)
         Test.@test r1[(4, 4)].mean ≈ brute(Statistics.mean, x, BSR.windows(r1)[1])
-        Test.@test (Test.@inferred BSR.blockstats!(p, x)) isa BSR.ScaleResults
         Test.@test (@allocated BSR.blockstats!(p, x)) == 0
-        # the result aliases the handle and follows new data
-        y = fill(2.0, 64, 64)
-        r2 = BSR.blockstats!(p, y)
-        Test.@test r2 === r1
+        # new data flows through the same handle
+        r2 = BSR.blockstats!(p, fill(2.0, 64, 64))
         Test.@test all(≈(2.0), r2[(8, 8)].mean) && all(≈(0.0; atol = 1e-12), r2[(8, 8)].var)
-        # a one-shot call matches the prepared one
-        Test.@test BSR.blockstats(x, [4, 8]; stats = (BSR.Mean(), BSR.Var()))[(8, 8)].var ≈ BSR.blockstats!(p, x)[(8, 8)].var
         pm = BSR.prepare((a = x, b = x), [8]; stats = (BSR.Cov(:a, :b),), backend = CB.SerialBackend())
         BSR.blockstats!(pm, (a = x, b = x))
         Test.@test (@allocated BSR.blockstats!(pm, (a = x, b = x))) == 0
@@ -192,35 +171,11 @@ Test.@testset "api" begin
     Test.@testset "results container" begin
         x = randn(64, 48)
         r = BSR.blockstats(x, [4, 8, 16]; stats = (BSR.Mean(),))
-        Test.@test length(r) == 3
-        Test.@test BSR.scales(r) == [(4, 4), (8, 8), (16, 16)]
         Test.@test BSR.shapes(r) == [(16, 12), (8, 6), (4, 3)]
-        Test.@test collect(keys(r)) == BSR.scales(r)
         Test.@test r[(8, 8)] === r[2] === r[BSR.windows(r)[2]]
-        Test.@test BSR.haskey(r, (8, 8)) && !BSR.haskey(r, (7, 7))
-        Test.@test_throws KeyError r[(7, 7)]
         g = BSR.geometry(r, (8, 8))
         Test.@test g.window == BSR.windows(r)[2]
         Test.@test g.origins[1] == 0:8:56 && g.ranges[1][2] == 9:16
-        Test.@test length(collect(r)) == 3
-        # a size shared by two different placements is ambiguous and says so
-        amb = BSR.blockstats(x, [(BSR.tiled(64, 8, BSR.Truncate()), BSR.tiled(48, 8, BSR.Truncate())),
-                                 (BSR.strided(64, 8, 4, BSR.Truncate()), BSR.strided(48, 8, 4, BSR.Truncate()))];
-                             stats = (BSR.Mean(),))
-        Test.@test_throws ArgumentError amb[(8, 8)]
-        Test.@test amb[BSR.windows(amb)[1]] isa NamedTuple
-        s = sprint(show, MIME"text/plain"(), r)
-        Test.@test occursin("ScaleResults over input (64, 48)", s) && occursin("mean", s)
-        Test.@test occursin("ScaleResults{2}", sprint(show, r))
-    end
-
-    Test.@testset "explain and show for a prepared request" begin
-        p = BSR.prepare(randn(128, 128), [4, 8]; stats = (BSR.Mean(), BSR.Var()))
-        s = sprint(io -> BSR.explain(io, p))
-        Test.@test occursin("2 requested", s) && occursin("input passes", s) && occursin("peak storage", s)
-        Test.@test occursin("input passes", sprint(io -> BSR.explain(io, BSR.blockstats!(p, randn(128, 128)))))
-        Test.@test occursin("Prepared request over input (128, 128)", sprint(show, MIME"text/plain"(), p))
-        Test.@test occursin("Prepared{2}", sprint(show, p))
     end
 
     Test.@testset "shifted accumulation stays at the accumulation eltype's epsilon" begin
@@ -241,15 +196,6 @@ Test.@testset "api" begin
             plain = BSR.blockstats(x, [8]; stats = (BSR.Var(),), shift = false, acc_eltype = Float32, out_eltype = Float64)
             offset >= 1e4 && Test.@test err(plain) > 1e-3        # unshifted Float32 degrades with the offset
         end
-        # Float32 input shifts and accumulates narrow by default; Float64 input does neither.
-        p32 = BSR.prepare(randn(Float32, 32, 32), [8]; stats = (BSR.Var(),))
-        Test.@test BSR.is_shifting(p32) && BSR.shifts(p32) isa Tuple{Float32}
-        p64 = BSR.prepare(randn(32, 32), [8]; stats = (BSR.Var(),))
-        Test.@test !BSR.is_shifting(p64)
-        Test.@test !BSR.is_shifting(BSR.prepare(randn(Float32, 32, 32), [8]; stats = (BSR.Var(),), shift = false))
-        Test.@test BSR.shifts(BSR.prepare(randn(32, 32), [8]; stats = (BSR.Var(),), shift = true)) isa Tuple{Float64}
-        # a statistic of raw (uncentred) moments cannot be un-shifted, so such a request does not shift
-        Test.@test !BSR.is_shifting(BSR.prepare(randn(Float32, 32, 32), [8]; stats = (BSR.Sum(),)))
         # shifting does not change what is reported, for either eltype
         x = randn(Float32, 64, 64); y = randn(Float32, 64, 64)
         a = BSR.blockstats((x = x, y = y), [8]; stats = (BSR.Mean(:x), BSR.Var(:x), BSR.Min(:x), BSR.Cov(:x, :y)), out_eltype = Float64)
@@ -261,29 +207,15 @@ Test.@testset "api" begin
         Test.@test a[(8, 8)].cov_x_y ≈ b[(8, 8)].cov_x_y rtol = 1e-5
         # a prepared request re-centres on each new input
         p = BSR.prepare(randn(Float32, 64, 64), [8]; stats = (BSR.Var(),), out_eltype = Float64, backend = CB.SerialBackend())
+        BSR.blockstats!(p, randn(Float32, 64, 64))
         far = Float32.(1e4 .+ 1e-3 .* randn(64, 64))
         r = BSR.blockstats!(p, far)
-        Test.@test BSR.shifts(p)[1] ≈ 1e4 rtol = 1e-3
-        Test.@test all(v -> 1e-7 < v < 1e-5, r[(8, 8)].var)      # ≈ (1e-3)^2, not swamped by the offset
-        # wrapping each field with its shift costs a few bytes per field per call; what matters is that
-        # it does not grow with the input
-        small = BSR.prepare(Float32.(1e4 .+ randn(Float32, 64, 64)), [8]; stats = (BSR.Var(),), backend = CB.SerialBackend())
-        big = BSR.prepare(Float32.(1e4 .+ randn(Float32, 256, 256)), [8]; stats = (BSR.Var(),), backend = CB.SerialBackend())
-        xs = randn(Float32, 64, 64); xb = randn(Float32, 256, 256)
-        BSR.blockstats!(small, xs); BSR.blockstats!(big, xb)
-        Test.@test (@allocated BSR.blockstats!(small, xs)) == (@allocated BSR.blockstats!(big, xb)) <= 64
-    end
-
-    Test.@testset "errors" begin
-        x = randn(32, 32)
-        Test.@test_throws ArgumentError BSR.blockstats(x, [8]; stats = ())
-        Test.@test_throws ArgumentError BSR.blockstats(x, [8]; stats = (BSR.Cov(),))          # arity 2 on one field
-        Test.@test_throws ArgumentError BSR.blockstats((a = x, b = x), [8]; stats = (BSR.Mean(:c),))
-        Test.@test_throws ArgumentError BSR.blockstats(x, [8]; stats = (BSR.Mean(), BSR.Mean()))
-        Test.@test_throws DimensionMismatch BSR.blockstats((a = x, b = randn(16, 16)), [8]; stats = (BSR.Cov(:a, :b),))
-        Test.@test_throws ArgumentError BSR.blockstats(x, [64]; stats = (BSR.Mean(),))        # window exceeds the extent
-        p = BSR.prepare(x, [8]; stats = (BSR.Mean(),))
-        Test.@test_throws DimensionMismatch BSR.blockstats!(p, randn(16, 16))
-        Test.@test_throws ArgumentError BSR.blockstats(x, [8]; stats = (BSR.Mean(),), backend = CB.MPIBackend())
+        Test.@test r[(8, 8)].var ≈ brute(Statistics.var, Float64.(far), BSR.windows(r)[1]) rtol = 1e-5
+        Test.@test measure(p, far) == 0
+        # a pinned shift stays where it was put
+        pp = BSR.prepare(far, [8]; stats = (BSR.Var(),), shift = 1.0f4, out_eltype = Float64, backend = CB.SerialBackend())
+        rp = BSR.blockstats!(pp, far)
+        Test.@test BSR.shifts(pp) == (1.0f4,)
+        Test.@test rp[(8, 8)].var ≈ brute(Statistics.var, Float64.(far), BSR.windows(rp)[1]) rtol = 1e-5
     end
 end

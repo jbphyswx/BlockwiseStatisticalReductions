@@ -5,9 +5,9 @@
 Two keywords carry everything the core needs:
 
 ```julia
-blockstats(x, spec; stats = (Mean(),),
-           dimnames = (:x, :y, :z),
-           spacing = (Regular(0.5), Regular(0.5), Edges(z_edges)))
+BSR.blockstats(x, spec; stats = (BSR.Mean(),),
+               dimnames = (:x, :y, :z),
+               spacing = (BSR.Regular(0.5), BSR.Regular(0.5), BSR.Edges(z_edges)))
 ```
 
 - `dimnames` lets a [scale specification](scales.md) address axes by name.
@@ -21,7 +21,7 @@ edges. `spacing_from_points(centers)` builds one from cell centres: evenly space
 ## Sizes in physical units
 
 ```julia
-ScaleSet((Dyadic(; max = Length(2000.0)), Dyadic(; max = Length(2000.0)), Fixed(1)))
+BSR.ScaleSet((BSR.Dyadic(; max = BSR.Length(2000.0)), BSR.Dyadic(; max = BSR.Length(2000.0)), BSR.Fixed(1)))
 ```
 
 `Length(x)` is resolved against the axis' spacing: a minimum becomes the smallest window whose mean
@@ -30,7 +30,7 @@ physical span is at least `x`, a maximum the largest whose span is at most `x`.
 ## Where an output cell is
 
 ```julia
-g = geometry(r, (8, 8))
+g = BSR.geometry(r, (8, 8))
 g.bounds[1]     # (low, high) coordinate of every output cell along axis 1
 g.centers[1]
 ```
@@ -44,8 +44,8 @@ With DimensionalData loaded, `blockstats` on a `DimArray` or `DimStack` takes th
 from the array and gives them back:
 
 ```julia
-using DimensionalData
-r = blockstats(A, [8]; stats = (Mean(), Var()))
+using DimensionalData: DimensionalData
+r = BSR.blockstats(A, [8]; stats = (BSR.Mean(), BSR.Var()))
 r[(8, 8)]        # a DimStack whose lookups carry the true bounds of each output cell
 ```
 
@@ -59,19 +59,19 @@ The result is still a `ScaleResults`, so `scales`, `windows`, `geometry` and `ex
 Both carry labelled axes of their own, so both can be read without DimensionalData.
 
 ```julia
-using NCDatasets
-ds = NCDataset("f.nc")
+using NCDatasets: NCDatasets as NC
+ds = NC.NCDataset("f.nc")
 
-blockstats(ds["temperature"], [8]; stats = (Mean(),))            # one variable
-blockstats(ds, (:u, :w), [8]; stats = (Cov(:u, :w),))            # several, as named fields
+BSR.blockstats(ds["temperature"], [8]; stats = (BSR.Mean(),))            # one variable
+BSR.blockstats(ds, (:u, :w), [8]; stats = (BSR.Cov(:u, :w),))            # several, as named fields
 ```
 
 ```julia
-using Zarr
-g = zopen("store.zarr")
+using Zarr: Zarr
+g = Zarr.zopen("store.zarr")
 
-blockstats(g["temperature"], [8]; stats = (Mean(),), group = g)  # `group` supplies the coordinates
-blockstats(g, (:u, :w), [8]; stats = (Cov(:u, :w),))
+BSR.blockstats(g["temperature"], [8]; stats = (BSR.Mean(),), group = g)  # `group` supplies the coordinates
+BSR.blockstats(g, (:u, :w), [8]; stats = (BSR.Cov(:u, :w),))
 ```
 
 Axis names come from the variable's own dimensions — the file's dimension names for NetCDF, the

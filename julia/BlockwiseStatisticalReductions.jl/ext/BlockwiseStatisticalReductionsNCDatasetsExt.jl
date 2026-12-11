@@ -47,26 +47,32 @@ windows `scales` asks for. Axis names come from the variable's dimensions and co
 like-named variables, so a scale specification may address an axis by name and bound its sizes with a
 [`Length`](@ref). The variables are read into memory first.
 """
-BSR.blockstats(v::CDM.AbstractVariable, scales; kwargs...) = BSR.blockstats!(BSR.prepare(v, scales; kwargs...), v)
-BSR.blockstats(ds::NC.NCDataset, names, scales; kwargs...) =
-    BSR.blockstats!(BSR.prepare(ds, names, scales; kwargs...), ds)
-
-function BSR.prepare(v::CDM.AbstractVariable, scales; dimnames = nothing, spacing = nothing, kwargs...)
-    ds = _dataset(v)
-    return BSR.prepare(_materialize(v), scales;
-                       dimnames = dimnames === nothing ? _names(v) : dimnames,
-                       spacing = spacing === nothing ? _spacings(ds, v) : spacing, kwargs...)
+# The one-shot forms read each variable once and run the request on what they read.
+function BSR.blockstats(v::CDM.AbstractVariable, scales; kwargs...)
+    x = _materialize(v)
+    return BSR.blockstats!(_prepare(v, x, scales; kwargs...), x)
+end
+function BSR.blockstats(ds::NC.NCDataset, names, scales; kwargs...)
+    vs, fields = _read(ds, names)
+    return BSR.blockstats!(_prepare(ds, vs[1], fields, scales; kwargs...), fields)
 end
 
-function BSR.prepare(ds::NC.NCDataset, names, scales; dimnames = nothing, spacing = nothing, kwargs...)
+BSR.prepare(v::CDM.AbstractVariable, scales; kwargs...) = _prepare(v, _materialize(v), scales; kwargs...)
+BSR.prepare(ds::NC.NCDataset, names, scales; kwargs...) =
+    (r = _read(ds, names); _prepare(ds, r[1][1], r[2], scales; kwargs...))
+
+function _read(ds::NC.NCDataset, names)
     keys = Tuple(Symbol(n) for n in names)
     vs = Tuple(ds[String(n)] for n in keys)
     _check_same_dims(vs)
-    fields = NamedTuple{keys}(map(_materialize, vs))
-    return BSR.prepare(fields, scales;
-                       dimnames = dimnames === nothing ? _names(vs[1]) : dimnames,
-                       spacing = spacing === nothing ? _spacings(ds, vs[1]) : spacing, kwargs...)
+    return vs, NamedTuple{keys}(map(_materialize, vs))
 end
+
+# A request over data already read, named and placed by the variable `v` it came from.
+_prepare(v::CDM.AbstractVariable, data, scales; kwargs...) = _prepare(_dataset(v), v, data, scales; kwargs...)
+_prepare(ds, v::CDM.AbstractVariable, data, scales; dimnames = nothing, spacing = nothing, kwargs...) =
+    BSR.prepare(data, scales; dimnames = dimnames === nothing ? _names(v) : dimnames,
+                spacing = spacing === nothing ? _spacings(ds, v) : spacing, kwargs...)
 
 BSR.blockstats!(p::BSR.Prepared, v::CDM.AbstractVariable) = BSR.blockstats!(p, _materialize(v))
 BSR.blockstats!(p::BSR.Prepared, ds::NC.NCDataset) =

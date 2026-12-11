@@ -1,12 +1,16 @@
+"The edge policy a scale specification carries: a `ScaleSet`'s own, `Truncate()` for every other form."
+default_edge(spec::ScaleSet) = spec.edge
+default_edge(spec) = Truncate()
+
 """
-    resolve(spec, shape::NTuple{N,Int}; spacing = nothing, dimnames = nothing) -> Vector{Window{N}}
+    resolve(spec, shape::NTuple{N,Int}; edge = default_edge(spec), spacing = nothing, dimnames = nothing) -> Vector{Window{N}}
 
 Windows requested by `spec` on an array of `shape`, deduplicated and sorted by volume. `spec` is a
 [`ScaleSet`](@ref), a vector of isotropic sizes, a vector of per-axis size tuples, a single size or size
 tuple, or windows. `spacing` (one `AxisSpacing` or `nothing` per axis) resolves `Length` bounds;
 `dimnames` matches a `NamedTuple` of generators to axes.
 """
-function resolve(spec::ScaleSet, shape::NTuple{N,Int}; edge::EdgePolicy = spec.edge, spacing = nothing, dimnames = nothing) where {N}
+function resolve(spec::ScaleSet, shape::NTuple{N,Int}; edge::EdgePolicy = default_edge(spec), spacing = nothing, dimnames = nothing) where {N}
     gens = _axis_generators(spec.axes, Val(N), dimnames)
     sp = _axis_spacings(spacing, Val(N))
     sets = ntuple(d -> generate(gens[d], shape[d], sp[d]), Val(N))
@@ -31,12 +35,12 @@ function resolve(spec::ScaleSet, shape::NTuple{N,Int}; edge::EdgePolicy = spec.e
     return windows
 end
 
-resolve(sizes::AbstractVector{<:Integer}, shape::NTuple{N,Int}; edge::EdgePolicy = Truncate(), kw...) where {N} =
+resolve(sizes::AbstractVector{<:Integer}, shape::NTuple{N,Int}; edge::EdgePolicy = default_edge(sizes), kw...) where {N} =
     resolve(ScaleSet(Sizes(sizes); combine = Isotropic(), edge = edge), shape; kw...)
 resolve(size::Integer, shape::NTuple{N,Int}; kw...) where {N} = resolve([size], shape; kw...)
 resolve(sizes::Tuple{Integer,Vararg{Integer}}, shape::NTuple{N,Int}; kw...) where {N} = resolve([sizes], shape; kw...)
 function resolve(tuples::AbstractVector{<:Tuple{Integer,Vararg{Integer}}}, shape::NTuple{N,Int};
-                 edge::EdgePolicy = Truncate(), placement = Tiled(), kw...) where {N}
+                 edge::EdgePolicy = default_edge(tuples), placement = Tiled(), kw...) where {N}
     placements = _axis_placements(placement, Val(N))
     windows = Window{N}[]
     for sizes in unique(tuples)

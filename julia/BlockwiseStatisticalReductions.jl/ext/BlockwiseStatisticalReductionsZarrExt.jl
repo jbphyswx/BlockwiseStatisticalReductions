@@ -49,26 +49,32 @@ asks for. Axis names come from the `_ARRAY_DIMENSIONS` attribute; coordinates co
 arrays in `group` (the group itself, in the group form), so a scale specification may address an axis by
 name and bound its sizes with a [`Length`](@ref). The arrays are read into memory first.
 """
-BSR.blockstats(a::Zarr.ZArray, scales; kwargs...) = BSR.blockstats!(BSR.prepare(a, scales; kwargs...), a)
-BSR.blockstats(g::Zarr.ZGroup, names, scales; kwargs...) =
-    BSR.blockstats!(BSR.prepare(g, names, scales; kwargs...), g)
-
-function BSR.prepare(a::Zarr.ZArray, scales; dimnames = nothing, spacing = nothing, group = nothing, kwargs...)
-    names = dimnames === nothing ? _names(a) : dimnames
-    return BSR.prepare(_materialize(a), scales;
-                       dimnames = names,
-                       spacing = spacing === nothing ? _spacings(group, names) : spacing, kwargs...)
+# The one-shot forms read each array once and run the request on what they read.
+function BSR.blockstats(a::Zarr.ZArray, scales; group = nothing, kwargs...)
+    x = _materialize(a)
+    return BSR.blockstats!(_prepare(a, group, x, scales; kwargs...), x)
+end
+function BSR.blockstats(g::Zarr.ZGroup, names, scales; kwargs...)
+    as, fields = _read(g, names)
+    return BSR.blockstats!(_prepare(as[1], g, fields, scales; kwargs...), fields)
 end
 
-function BSR.prepare(g::Zarr.ZGroup, names, scales; dimnames = nothing, spacing = nothing, kwargs...)
+BSR.prepare(a::Zarr.ZArray, scales; group = nothing, kwargs...) = _prepare(a, group, _materialize(a), scales; kwargs...)
+BSR.prepare(g::Zarr.ZGroup, names, scales; kwargs...) =
+    (r = _read(g, names); _prepare(r[1][1], g, r[2], scales; kwargs...))
+
+function _read(g::Zarr.ZGroup, names)
     keys = Tuple(Symbol(n) for n in names)
     as = Tuple(g.arrays[String(n)] for n in keys)
     _check_same_shape(as)
-    axisnames = dimnames === nothing ? _names(as[1]) : dimnames
-    fields = NamedTuple{keys}(map(_materialize, as))
-    return BSR.prepare(fields, scales;
-                       dimnames = axisnames,
-                       spacing = spacing === nothing ? _spacings(g, axisnames) : spacing, kwargs...)
+    return as, NamedTuple{keys}(map(_materialize, as))
+end
+
+# A request over data already read, named by the array `a` it came from and placed by `group`'s coordinates.
+function _prepare(a::Zarr.ZArray, group, data, scales; dimnames = nothing, spacing = nothing, kwargs...)
+    names = dimnames === nothing ? _names(a) : dimnames
+    return BSR.prepare(data, scales; dimnames = names,
+                       spacing = spacing === nothing ? _spacings(group, names) : spacing, kwargs...)
 end
 
 BSR.blockstats!(p::BSR.Prepared, a::Zarr.ZArray) = BSR.blockstats!(p, _materialize(a))

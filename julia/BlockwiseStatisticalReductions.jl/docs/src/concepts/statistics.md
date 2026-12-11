@@ -6,8 +6,8 @@ Every statistic is computed from an **accumulator**: an immutable, `isbits` stru
 statistics for a set of observations, together with a way to combine two of them.
 
 ```julia
-neutral(A)          # the identity: merge(neutral(A), a) == a
-lift(A, xs)         # the accumulator of one observation
+BSR.neutral(A)          # the identity: merge(BSR.neutral(A), a) == a
+BSR.lift(A, xs)         # the accumulator of one observation
 merge(a, b)         # associative and commutative
 ```
 
@@ -46,8 +46,8 @@ requests — `:frequency` and `:reliability`. See [weights](weights.md).
 cross-moment:
 
 ```julia
-CoMoment((:u, :v, :w))         # ⟨u′v′w′⟩
-CoMoment((:u, :w), (2, 1))     # ⟨u′²w′⟩
+BSR.CoMoment((:u, :v, :w))         # ⟨u′v′w′⟩
+BSR.CoMoment((:u, :w), (2, 1))     # ⟨u′²w′⟩
 ```
 
 An exponent simply repeats its field, so both of those are third-order moments over three slots and one
@@ -70,8 +70,8 @@ again later by something outside this package.
 A statistic reads one or more input fields, given by position or by name:
 
 ```julia
-r = blockstats((u = u, w = w), [8];
-               stats = (var_u = Var(:u), var_w = Var(:w), flux = Cov(:u, :w)))
+r = BSR.blockstats((u = u, w = w), [8];
+                   stats = (var_u = BSR.Var(:u), var_w = BSR.Var(:w), flux = BSR.Cov(:u, :w)))
 ```
 
 This is **one pass** over `u` and `w`, not three. `assemble` works out the distinct accumulators the

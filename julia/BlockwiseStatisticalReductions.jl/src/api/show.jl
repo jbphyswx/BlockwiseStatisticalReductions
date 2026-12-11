@@ -1,16 +1,15 @@
 Base.show(io::IO, r::ScaleResults{N}) where {N} =
-    print(io, "ScaleResults{", N, "}(", r.input_shape, ": ", length(r), " window(s), ", join(_statnames(r), ", "), ")")
+    print(io, "ScaleResults{", N, "}(", r.input_shape, ": ", length(r), " window(s), ", join(statnames(r), ", "), ")")
 
 function Base.show(io::IO, ::MIME"text/plain", r::ScaleResults{N}) where {N}
     println(io, "ScaleResults over input ", r.input_shape)
-    println(io, "  statistics: ", join(_statnames(r), ", "))
+    println(io, "  statistics: ", join(statnames(r), ", "))
     println(io, "  ", length(r), " window(s):")
     for (w, res) in zip(r.windows, r.results)
         println(io, "    ", join(map(_describe_axis, w), " × "), "  → ", size(first(res)))
     end
-    print(io, "  index by size, e.g. r[", map(aw -> aw.size, r.windows[1]), "].", first(_statnames(r)))
+    print(io, "  index by size, e.g. r[", map(aw -> aw.size, r.windows[1]), "].", first(statnames(r)))
 end
-_statnames(r::ScaleResults) = r.statnames
 
 Base.show(io::IO, p::Prepared{N}) where {N} =
     print(io, "Prepared{", N, "}(", p.input_shape, ": ", length(p.fieldnames), " field(s), ",
@@ -19,7 +18,7 @@ Base.show(io::IO, p::Prepared{N}) where {N} =
 function Base.show(io::IO, ::MIME"text/plain", p::Prepared{N}) where {N}
     println(io, "Prepared request over input ", p.input_shape)
     println(io, "  fields: ", join(p.fieldnames, ", "))
-    println(io, "  statistics: ", join(map(name, p.stats), ", "))
+    println(io, "  statistics: ", join(statnames(p.result), ", "))
     println(io, "  backend: ", p.backend)
     print(io, "  ")
     explain(io, p)

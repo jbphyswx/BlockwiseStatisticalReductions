@@ -8,10 +8,7 @@ using OhMyThreads: OhMyThreads as OMT
 using ComputationalBackends: ComputationalBackends as CB
 using BlockwiseStatisticalReductions: BlockwiseStatisticalReductions as BSR
 
-function __init__()
-    BSR.THREADS_LOADED[] = true
-    return nothing
-end
+BSR.has_kernels(::CB.AbstractThreadedBackend) = true
 
 "Chunks per thread. Above one so a chunk that runs long cannot hold a thread idle at the end."
 const CHUNKS_PER_THREAD = 4
